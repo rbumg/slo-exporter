@@ -1,0 +1,14 @@
+version: "2"
+
+linters:
+  enable:
+    - bodyclose
+    - misspell
+    - revive
+    - unconvert
+  exclusions:
+    rules:
+      # Test files may use less defensive patterns for brevity.
+      - path: _test\.go
+        linters:
+          - errcheck

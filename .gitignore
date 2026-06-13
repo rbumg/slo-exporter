@@ -1,0 +1,14 @@
+# Binaries
+/slo-exporter
+/dist/
+/bin/
+
+# Test and coverage output
+*.out
+coverage.txt
+
+# Editor and OS noise
+.DS_Store
+*.swp
+.idea/
+.vscode/
