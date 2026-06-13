@@ -1,0 +1,66 @@
+# Example Prometheus alerting rules that consume the metrics published by
+# slo-exporter. Load this with Prometheus (rule_files) or Alertmanager-adjacent
+# tooling.
+#
+# slo-exporter already performs the multi-window, multi-burn-rate evaluation and
+# publishes a ready-to-route slo_alert_firing gauge, so the rules below simply
+# route those decisions by severity. A second group shows budget-exhaustion and
+# scrape-health rules derived from the other exported metrics.
+
+groups:
+  - name: slo-burn-rate
+    rules:
+      # Fast burn: slo-exporter has decided a page is warranted (e.g. the 1h/5m
+      # 14.4x tier or the 6h/30m 6x tier tripped).
+      - alert: SLOErrorBudgetFastBurn
+        expr: slo_alert_firing{severity="page"} == 1
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: 'Fast error-budget burn for {{ $labels.slo }}'
+          description: >-
+            Service {{ $labels.service }} SLO {{ $labels.slo }} is burning its
+            error budget fast enough to page. Remaining budget:
+            {{ printf "%.1f" (query (printf "100 * slo_error_budget_remaining_ratio{slo=\"%s\"}" $labels.slo) | first | value) }}%.
+
+      # Slow burn: a ticket-severity tier tripped (e.g. 24h/2h 3x or 72h/6h 1x).
+      - alert: SLOErrorBudgetSlowBurn
+        expr: slo_alert_firing{severity="ticket"} == 1
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: 'Slow error-budget burn for {{ $labels.slo }}'
+          description: >-
+            Service {{ $labels.service }} SLO {{ $labels.slo }} is burning its
+            error budget faster than sustainable. Open a ticket to investigate.
+
+  - name: slo-budget-health
+    rules:
+      # Budget exhausted: no error budget remains for the rolling window.
+      - alert: SLOErrorBudgetExhausted
+        expr: slo_error_budget_remaining_ratio == 0
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: 'Error budget exhausted for {{ $labels.slo }}'
+          description: >-
+            Service {{ $labels.service }} SLO {{ $labels.slo }} has consumed its
+            entire error budget for the current window. Freeze risky changes
+            until the budget recovers.
+
+      # Exporter could not evaluate an SLO on its last refresh (e.g. a query
+      # failed). This is a meta-alert on the exporter's own health.
+      - alert: SLOExporterEvaluationFailing
+        expr: slo_up == 0
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: 'slo-exporter cannot evaluate {{ $labels.slo }}'
+          description: >-
+            slo-exporter failed to evaluate SLO {{ $labels.slo }} for service
+            {{ $labels.service }}. Check the exporter logs and the configured
+            Prometheus queries.
